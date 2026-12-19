@@ -1,0 +1,43 @@
+name: Build Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Download FFmpeg essentials
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-unpack
+          $ff = Get-ChildItem ffmpeg-unpack -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $fp = Get-ChildItem ffmpeg-unpack -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path bundle | Out-Null
+          Copy-Item $ff.FullName bundle/ffmpeg.exe
+          Copy-Item $fp.FullName bundle/ffprobe.exe
+      - name: Build application
+        run: pyinstaller --noconfirm --clean --windowed --name DouyinBatchStudio --add-binary "bundle/ffmpeg.exe;." --add-binary "bundle/ffprobe.exe;." app/main.py
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path dist/DouyinBatchStudio/* -DestinationPath DouyinBatchStudio-Windows.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DouyinBatchStudio-Windows
+          path: DouyinBatchStudio-Windows.zip
+      - name: Publish release for tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: DouyinBatchStudio-Windows.zip
